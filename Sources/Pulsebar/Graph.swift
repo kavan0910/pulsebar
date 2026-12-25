@@ -53,11 +53,11 @@ struct Timeline {
 
 /// How a pair of readings is told apart: by side of the middle line and mark first, then by colour.
 struct PairColors {
-    var up = Theme.signal, down = Theme.counter, upMark = "", downMark = ""
+    var up = Theme.signal, down = Theme.counter, upMark = "", downMark = "", upName = "", downName = ""
     static let single = PairColors()
     /// Arrows and bars point the same way.
-    static let network = PairColors(up: Theme.counter, down: Theme.signal, upMark: "↑", downMark: "↓")
-    static let disk = PairColors(upMark: "R", downMark: "W")
+    static let network = PairColors(up: Theme.counter, down: Theme.signal, upMark: "↑", downMark: "↓", upName: "Upload", downName: "Download")
+    static let disk = PairColors(upMark: "R", downMark: "W", upName: "Read", downName: "Write")
 }
 
 /// History as rounded bars. A missing reading is a dot on the baseline, so it can't be mistaken for zero.
@@ -205,7 +205,7 @@ struct DetailGraph: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(name) history")
-        .accessibilityChartDescriptor(ChartDescription(name: name, values: a, timeline: line, top: top, format: format))
+        .accessibilityChartDescriptor(ChartDescription(name: name, series: b.map { [(colors.upName, a), (colors.downName, $0)] } ?? [(name, a)], timeline: line, top: top, format: format))
     }
 
     private var ranges: some View {
@@ -248,15 +248,17 @@ private struct Readout: View {
 
 /// Lets VoiceOver explore the graph and play it as sound.
 private struct ChartDescription: AXChartDescriptorRepresentable {
-    let name: String, values: [Double?], timeline: Timeline, top: Double, format: (Double) -> String
+    let name: String, series: [(String, [Double?])], timeline: Timeline, top: Double, format: (Double) -> String
     func makeChartDescriptor() -> AXChartDescriptor {
-        let labels = values.indices.map { timeline.label($0) }, format = format
-        let x = AXNumericDataAxisDescriptor(title: "Time", range: 0...Double(max(values.count - 1, 1)), gridlinePositions: []) { v in
+        let labels = (0..<timeline.slots).map { timeline.label($0) }, format = format
+        let x = AXNumericDataAxisDescriptor(title: "Time", range: 0...Double(max(timeline.slots - 1, 1)), gridlinePositions: []) { v in
             let i = Int(v); return labels.indices.contains(i) ? labels[i] : ""
         }
         let y = AXNumericDataAxisDescriptor(title: name, range: 0...top, gridlinePositions: []) { format($0) }
-        let points = values.enumerated().compactMap { i, v in v.map { AXDataPoint(x: Double(i), y: $0) } }
-        return AXChartDescriptor(title: name, summary: nil, xAxis: x, yAxis: y, series: [AXDataSeriesDescriptor(name: name, isContinuous: false, dataPoints: points)])
+        let lines = series.map { name, values in
+            AXDataSeriesDescriptor(name: name, isContinuous: false, dataPoints: values.enumerated().compactMap { i, v in v.map { AXDataPoint(x: Double(i), y: $0) } })
+        }
+        return AXChartDescriptor(title: name, summary: nil, xAxis: x, yAxis: y, series: lines)
     }
 }
 

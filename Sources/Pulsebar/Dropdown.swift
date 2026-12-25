@@ -14,6 +14,8 @@ struct Dropdown: View {
         HStack(spacing: 0) {
             rail.frame(width: 128).padding(.vertical, 8)
             ScrollView { PageView(model: model).padding(16) }
+                // A new page starts from its top.
+                .id(model.page)
                 .scrollBounceBehavior(.basedOnSize)
                 .background(LinearGradient(colors: [Theme.pageTop, Theme.page], startPoint: .top, endPoint: .center))
                 .clipShape(.rect(cornerRadius: 12))

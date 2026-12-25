@@ -161,7 +161,8 @@ struct ProcessList: View {
                     .background(alignment: .leading) {
                         GeometryReader { g in if weight(p) / top > 0.03 { RoundedRectangle(cornerRadius: 5).fill(Theme.signal.opacity(0.13)).frame(width: g.size.width * weight(p) / top) } }
                     }
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement().accessibilityLabel(p.name)
+                    .accessibilityValue(columns.isEmpty ? values(p).joined() : zip(columns, values(p)).map { "\($0) \($1)" }.joined(separator: ", "))
                 }
             }
             .padding(.horizontal, -6)

@@ -81,6 +81,7 @@ enum Tools {
         try? await Task.sleep(for: .milliseconds(300))
         check("Escape closes the dropdown", !app.isDropdownShown && !model.isOpen)
         app.buttons.first?.performClick(nil)
+        check("an old process list is never shown again", model.topCPU.isEmpty && model.measured.isEmpty)
         try? await Task.sleep(for: .milliseconds(500))
         check("opening again starts from the overview", app.isDropdownShown && model.page == .overview && model.pointer.time == nil)
         app.buttons.first?.performClick(nil)
@@ -111,6 +112,10 @@ enum Tools {
         check("switching everything off still leaves a way in", app.buttons.count == 1)
         app.showSettings()
         check("settings window opens", NSApp.windows.contains { $0.title == "Pulsebar Settings" && $0.isVisible })
+        weak let settings = NSApp.windows.first { $0.title == "Pulsebar Settings" }
+        settings?.close()
+        try? await Task.sleep(for: .seconds(1))
+        check("closing settings leaves nothing behind", settings?.contentViewController == nil)
         print(failures == 0 ? "Self-test passed" : "\(failures) failed")
         exit(failures == 0 ? 0 : 1)
     }

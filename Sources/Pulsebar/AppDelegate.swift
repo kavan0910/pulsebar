@@ -2,7 +2,7 @@ import AppKit
 import PulsebarCore
 import SwiftUI
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
     let model: AppModel
     var buttons: [NSStatusBarButton] { items.compactMap(\.item.button) }
     var isDropdownShown: Bool { popover.isShown }
@@ -93,10 +93,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         popover.contentViewController = nil
     }
 
+    /// Let the settings window go, or its preview would keep redrawing out of sight.
+    func windowWillClose(_ notification: Notification) {
+        Task { settingsWindow?.contentViewController = nil; settingsWindow = nil }
+    }
+
     func showSettings() {
         model.refreshLoginStatus()
         Theme.readContrast()
-        if settingsWindow == nil { settingsWindow = Self.makeSettingsWindow(model) }
+        if settingsWindow == nil { settingsWindow = Self.makeSettingsWindow(model); settingsWindow?.delegate = self }
         NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)
     }

@@ -89,7 +89,7 @@ struct PageView: View {
         let d = model.snapshot.disk, f = model.finding(.disk), main = d.volumes.first { $0.path == "/" } ?? d.volumes.first
         if let v = main {
             let parts = Format.storage(Double(v.available)).split(separator: " ")
-            Hero(title: f?.title ?? "Plenty of space", detail: "Free of \(Format.storage(Double(v.total))) on \(v.name)", finding: f) { BigFigure(String(parts[0]), unit: String(parts[1])) }
+            Hero(title: f?.title ?? "Enough space", detail: "Free of \(Format.storage(Double(v.total))) on \(v.name)", finding: f) { BigFigure(String(parts[0]), unit: String(parts[1])) }
         } else { Hero(title: "No disks found", detail: "macOS didn't report any volumes") { EmptyView() } }
         DetailGraph(model: model, name: "Disk activity", up: .diskRead, down: .diskWrite, colors: .disk, floor: 1e6, format: Format.rate)
         Facts([
@@ -124,14 +124,14 @@ struct PageView: View {
         }
         DetailGraph(model: model, name: "Network", up: .netUp, down: .netDown, colors: .network, floor: 1e5, height: 132, format: Format.rate)
         Facts([
-            Fact("Downloaded", Format.storage(Double(n.sessionDown)), help: "Since Pulsebar opened"),
             Fact("Uploaded", Format.storage(Double(n.sessionUp)), help: "Since Pulsebar opened"),
+            Fact("Downloaded", Format.storage(Double(n.sessionDown)), help: "Since Pulsebar opened"),
             n.address.map { Fact("Local address", $0) },
             n.wifiSignal.map { Fact("Signal", "\($0) dBm", help: "Closer to zero is stronger") },
             n.wifiLinkRate.map { Fact("Link speed", "\(Int($0)) Mbps", help: "The most this Wi-Fi connection can carry") },
         ])
         ProcessList(title: "Busiest processes", items: model.topNetwork, isMeasured: model.measured.contains(.network), empty: "No traffic right now",
-                    weight: { $0.inRate + $0.outRate }, values: { [Format.rate($0.inRate), Format.rate($0.outRate)] }, columns: ["Down", "Up"])
+                    weight: { $0.inRate + $0.outRate }, values: { [Format.rate($0.outRate), Format.rate($0.inRate)] }, columns: ["Up", "Down"])
     }
     private func direction(_ arrow: String, _ name: String, _ color: Color, _ v: Double) -> some View {
         HStack(spacing: 5) { Text(arrow).foregroundStyle(color).accessibilityLabel(name); Text(Format.rate(v)).foregroundStyle(Theme.ink) }.font(Theme.figure(19))
@@ -141,7 +141,7 @@ struct PageView: View {
     @ViewBuilder private var sensors: some View {
         let s = model.snapshot.sensors, f = model.finding(.temperature), power = model.snapshot.systemWatts
         if let t = s.chipAverage {
-            Hero(title: f?.title ?? "Normal temperature", detail: "Chip average" + (s.chipHottest.map { ", hottest spot \(degrees($0))" } ?? ""), finding: f) { BigFigure(degrees(t), unit: model.settings.fahrenheit ? "F" : "C") }
+            Hero(title: f?.title ?? "Below your limit", detail: "Chip average" + (s.chipHottest.map { ", hottest spot \(degrees($0))" } ?? ""), finding: f) { BigFigure(degrees(t), unit: model.settings.fahrenheit ? "F" : "C") }
             DetailGraph(model: model, name: "Chip temperature", up: .temperature, ceiling: 110, limit: model.settings.alerts.temperatureCelsius, format: degrees)
         } else if power == nil { missing("No sensor readings", "This Mac or this version of macOS doesn't share its temperatures.") }
         else { Hero(title: "No temperature reading", detail: "This Mac doesn't share it") { EmptyView() } }

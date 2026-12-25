@@ -27,7 +27,7 @@ enum Page: Hashable {
     private(set) var topDisk: [ProcessUsage] = []
     /// Pages whose process list has been measured, so "nothing is busy" can be told from "not measured yet".
     private(set) var measured: Set<Module> = []
-    var page = Page.overview { didSet { if page != oldValue { pointer.time = nil; refreshProcesses() } } }
+    var page = Page.overview { didSet { if page != oldValue { pointer.time = nil; if isOpen { forgetRates() }; refreshProcesses() } } }
     @ObservationIgnored let pointer = Pointer()
     /// Months away from this one on the Clock page.
     var monthOffset = 0
@@ -45,7 +45,7 @@ enum Page: Hashable {
         }
     }
     /// True while the dropdown is on screen; process lists are only collected then.
-    var isOpen = false { didSet { if isOpen { refreshProcesses() } else { processTask?.cancel(); processTask = nil } } }
+    var isOpen = false { didSet { if isOpen { refreshProcesses() } else { processTask?.cancel(); processTask = nil; forgetProcesses() } } }
 
     @ObservationIgnored var onSample: () -> Void = {}
     @ObservationIgnored var onSettingsChange: () -> Void = {}
@@ -95,6 +95,17 @@ enum Page: Hashable {
         guard persists else { return }
         lastSave = Date()
         do { try history.save(to: Self.historyURL) } catch { NSLog("Pulsebar could not save history: \(error)") }
+    }
+
+    /// Rates compare with the last reading, so after a break they would average over the whole time away.
+    private func forgetRates() {
+        topNetwork = []; topDisk = []
+        measured.subtract([.network, .disk]); hasBaseline = []
+    }
+    /// So an old list is never shown as the current one, or blamed for a problem.
+    private func forgetProcesses() {
+        forgetRates()
+        topCPU = []; topMemory = []; measured = []
     }
 
     private func refreshProcesses() {
