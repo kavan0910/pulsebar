@@ -96,5 +96,31 @@ expect("hovering near the limit doesn't refire", engine.check(hot(96, 62), on).c
 _ = engine.check(hot(70, 90), on); _ = engine.check(hot(99, 91), on)
 expect("fires again after recovering", engine.check(hot(99, 102), on).count, 1)
 
+// Live timing
+var napped = History()
+for i in 0..<5 { napped.add(values(0.5), at: t0.addingTimeInterval(Double(i) * 2)) }
+expect("live readings keep their times", [napped.liveDates.first, napped.liveDates.last], [t0, t0.addingTimeInterval(8)])
+napped.add(values(0.5), at: t0.addingTimeInterval(4000))
+expect("live starts again after sleep", [napped.liveDates.count, napped.series(.cpu, .live).compactMap(\.self).count], [1, 1])
+expect("the last hour bucket is this minute", History.bucketDate(59, .hour, now: t0.addingTimeInterval(30)), t0)
+expect("a day starts 24 hours back", History.bucketDate(0, .day, now: t0).timeIntervalSince(t0) / 60, -1439)
+expect("time ago", [0.2, 40, 61, 238, 7300].map { Format.ago($0) }, ["Now", "40 s ago", "1 min ago", "4 min ago", "2 h ago"])
+expect("graph scales are round numbers", [Format.niceCeiling(0, atLeast: 1e5), Format.niceCeiling(1.2e6, atLeast: 1e5), Format.niceCeiling(5e6, atLeast: 1e5), Format.niceCeiling(6e6, atLeast: 1e5)], [1e5, 2e6, 5e6, 1e7])
+
+// Health
+func findings(_ change: (inout Snapshot) -> Void, cpu: Double? = 0.2, temperature: Double? = 50) -> [Finding] {
+    var s = Snapshot(); s.disk.volumes = [Volume(name: "Macintosh HD", path: "/", total: 500_000_000_000, available: 200_000_000_000)]
+    s.battery = battery(["ExternalConnected": false]); change(&s)
+    return Health.findings(s, limits: AlertSettings(), cpu: cpu, temperature: temperature)
+}
+expect("a healthy Mac has no findings", findings { _ in }.count, 0)
+expect("no readings means no findings", Health.findings(Snapshot(), limits: AlertSettings(), cpu: nil, temperature: nil).count, 0)
+expect("a busy CPU is not a fault", findings({ _ in }, cpu: 0.95).map(\.level), [.busy])
+expect("hot chip", findings({ _ in }, temperature: 96).map(\.level), [.notice])
+expect("the worst comes first", findings({ $0.disk.volumes[0].available = 2_000_000_000 }, cpu: 1, temperature: 96).map(\.kind), [.disk, .temperature, .cpu])
+expect("a low battery that is charging is fine", findings { $0.battery?.percent = 5; $0.battery?.pluggedIn = true }.count, 0)
+expect("a low battery", findings { $0.battery?.percent = 12 }.map(\.level), [.notice])
+expect("only the startup disk counts", findings { $0.disk.volumes.append(Volume(name: "USB", path: "/Volumes/USB", total: 1000, available: 0)) }.count, 0)
+
 print("\n\(passed) passed, \(failed) failed")
 exit(failed == 0 ? 0 : 1)

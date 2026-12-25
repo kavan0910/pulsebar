@@ -16,7 +16,10 @@ public struct Snapshot: Codable, Sendable {
 }
 
 public struct CPUReading: Codable, Sendable {
-    public struct Core: Codable, Sendable { public var id: Int; public var cluster: String; public var load: Double }
+    public struct Core: Codable, Sendable {
+        public var id: Int, cluster: String, load: Double
+        public init(id: Int, cluster: String, load: Double) { self.id = id; self.cluster = cluster; self.load = load }
+    }
     public var user: Double, system: Double
     public var total: Double { user + system }
     public var cores: [Core]
@@ -42,6 +45,7 @@ public struct MemoryReading: Codable, Sendable {
 
 public struct Volume: Codable, Sendable {
     public var name: String, path: String, total: Int64, available: Int64
+    public init(name: String, path: String, total: Int64, available: Int64) { self.name = name; self.path = path; self.total = total; self.available = available }
     public var usedFraction: Double { total <= 0 ? 0 : Double(total - available) / Double(total) }
 }
 
@@ -60,7 +64,10 @@ public struct NetworkReading: Codable, Sendable {
 }
 
 public struct BatteryReading: Codable, Sendable {
-    public struct Accessory: Codable, Sendable { public var name: String; public var percent: Int }
+    public struct Accessory: Codable, Sendable {
+        public var name: String, percent: Int
+        public init(name: String, percent: Int) { self.name = name; self.percent = percent }
+    }
     public var percent: Int, charging: Bool, pluggedIn: Bool
     public var minutesLeft: Int?
     public var cycles: Int?, healthPercent: Int?
@@ -86,4 +93,7 @@ public struct ProcessUsage: Codable, Sendable, Identifiable {
     public var cpu = 0.0, memory: UInt64 = 0
     /// Bytes per second: network in/out, or disk read/write.
     public var inRate = 0.0, outRate = 0.0
+    public init(id: Int32, name: String, cpu: Double = 0, memory: UInt64 = 0, inRate: Double = 0, outRate: Double = 0) {
+        self.id = id; self.name = name; self.cpu = cpu; self.memory = memory; self.inRate = inRate; self.outRate = outRate
+    }
 }

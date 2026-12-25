@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     var buttons: [NSStatusBarButton] { items.compactMap(\.item.button) }
     var isDropdownShown: Bool { popover.isShown }
     var dropdownSize: NSSize { popover.contentSize }
+    var dropdownWindow: NSWindow? { popover.contentViewController?.view.window }
 
     init(model: AppModel) { self.model = model }
     private var items: [(item: NSStatusItem, modules: [Module])] = []
@@ -68,8 +69,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             return
         }
         guard let entry = items.first(where: { $0.item.button === sender }) else { return }
-        if entry.modules.count == 1 { model.selected = entry.modules[0] }
-        let host = NSHostingController(rootView: Dropdown(model: model) { [weak self] in self?.popover.close(); self?.showSettings() })
+        model.page = model.settings.layout == .separate && !model.settings.shown.isEmpty ? .module(entry.modules[0]) : .overview
+        model.monthOffset = 0
+        model.pointer.over = nil
+        let host = NSHostingController(rootView: Dropdown(model: model, close: { [weak self] in self?.popover.close() },
+                                                                 openSettings: { [weak self] in self?.popover.close(); self?.showSettings() }))
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
         anchor = sender
@@ -90,15 +94,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func showSettings() {
         model.refreshLoginStatus()
-        if settingsWindow == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
-            w.title = "Pulsebar Settings"
-            w.styleMask = [.titled, .closable]
-            w.isReleasedWhenClosed = false
-            w.center()
-            settingsWindow = w
-        }
+        if settingsWindow == nil { settingsWindow = Self.makeSettingsWindow(model) }
         NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// Standard macOS settings: a toolbar of panes, each as tall as it needs to be.
+    private static func makeSettingsWindow(_ model: AppModel) -> NSWindow {
+        let tabs = NSTabViewController()
+        tabs.tabStyle = .toolbar
+        tabs.canPropagateSelectedChildViewControllerTitle = false
+        for pane in SettingsPane.allCases {
+            let host = NSHostingController(rootView: SettingsView(model: model, pane: pane))
+            host.sizingOptions = .preferredContentSize
+            let item = NSTabViewItem(viewController: host)
+            item.label = pane.title
+            item.image = NSImage(systemSymbolName: pane.symbol, accessibilityDescription: pane.title)
+            tabs.addTabViewItem(item)
+        }
+        let w = NSWindow(contentViewController: tabs)
+        w.title = "Pulsebar Settings"
+        w.styleMask = [.titled, .closable]
+        w.toolbarStyle = .preference
+        w.isReleasedWhenClosed = false
+        w.center()
+        return w
     }
 }

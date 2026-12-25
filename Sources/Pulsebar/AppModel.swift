@@ -3,6 +3,21 @@ import PulsebarCore
 import ServiceManagement
 import UserNotifications
 
+/// What the dropdown shows. Separate from Module, which is also what the menu bar can show and what's saved.
+enum Page: Hashable {
+    case overview, module(Module)
+    var title: String { switch self { case .overview: "Overview"; case .module(let m): m.title } }
+    var symbol: String { switch self { case .overview: "waveform.path.ecg"; case .module(let m): m.symbol } }
+}
+
+/// Where the pointer is. Kept apart from the readings, so moving the mouse only redraws the cursor and its figures.
+@Observable final class Pointer {
+    /// Position along the graph's time axis, 0 (oldest) to 1 (now).
+    var time: Double?
+    /// The control or lane under the pointer.
+    var over: String?
+}
+
 @Observable final class AppModel {
     private(set) var snapshot = Snapshot()
     private(set) var history: History
@@ -10,7 +25,13 @@ import UserNotifications
     private(set) var topMemory: [ProcessUsage] = []
     private(set) var topNetwork: [ProcessUsage] = []
     private(set) var topDisk: [ProcessUsage] = []
-    var selected = Module.cpu { didSet { if selected != oldValue { refreshProcesses() } } }
+    /// Pages whose process list has been measured, so "nothing is busy" can be told from "not measured yet".
+    private(set) var measured: Set<Module> = []
+    var page = Page.overview { didSet { if page != oldValue { pointer.time = nil; refreshProcesses() } } }
+    @ObservationIgnored let pointer = Pointer()
+    /// Months away from this one on the Clock page.
+    var monthOffset = 0
+    var citySearch = ""
     var range = HistoryRange.live
     var showAllSensors = false
     var loginError: String?
@@ -32,6 +53,8 @@ import UserNotifications
     // Separate, so switching pages never waits for a slow `top` to finish.
     @ObservationIgnored private let processes = ProcessCollector()
     @ObservationIgnored private let activity = ProcessCollector()
+    /// Rates need two readings; these modules have had their first.
+    @ObservationIgnored private var hasBaseline: Set<Module> = []
     @ObservationIgnored private var alerts = AlertEngine()
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var processTask: Task<Void, Never>?
@@ -79,30 +102,54 @@ import UserNotifications
         guard isOpen else { return }
         processTask = Task {
             while !Task.isCancelled {
-                await collectProcesses(for: selected)
+                await collectProcesses(for: page)
                 try? await Task.sleep(for: .seconds(2))
             }
         }
     }
 
-    func collectProcesses(for module: Module) async {
-        switch module {
-        case .cpu, .memory:
+    /// What needs attention, worst first. Load and heat are averaged over the last few readings.
+    var findings: [Finding] {
+        Health.findings(snapshot, limits: settings.alerts, cpu: recent(.cpu), temperature: recent(.temperature))
+    }
+    func finding(_ kind: Finding.Kind) -> Finding? { findings.first { $0.kind == kind } }
+    func recent(_ m: Metric) -> Double? {
+        let v = history.series(m, .live).suffix(5).compactMap(\.self)
+        return v.isEmpty ? nil : v.reduce(0, +) / Double(v.count)
+    }
+    func pages() -> [Page] { [.overview] + Module.allCases.filter { $0 != .battery || snapshot.battery != nil }.map(Page.module) }
+
+    /// Replaces the readings with made-up ones, for the pictures of rare cases.
+    func show(_ s: Snapshot, history: History, processes: [ProcessUsage]) {
+        snapshot = s; self.history = history
+        topCPU = processes; topMemory = processes; topNetwork = processes; topDisk = processes
+        measured = processes.isEmpty ? [] : [.cpu, .memory, .network, .disk]
+    }
+
+    func collectProcesses(for page: Page) async {
+        switch page {
+        // The overview names the likely cause when something is wrong.
+        case .overview, .module(.cpu), .module(.memory):
             let all = await processes.cpuAndMemory()
             guard !Task.isCancelled, !all.isEmpty else { return }
-            topCPU = Array(all.sorted { $0.cpu > $1.cpu }.prefix(6))
-            topMemory = Array(all.sorted { $0.memory > $1.memory }.prefix(6))
-        case .network:
+            topCPU = Array(all.sorted { $0.cpu > $1.cpu }.prefix(5))
+            topMemory = Array(all.sorted { $0.memory > $1.memory }.prefix(5))
+            measured.formUnion([.cpu, .memory])
+        case .module(.network):
+            let first = !hasBaseline.contains(.network)
             let all = await activity.network()
-            if !Task.isCancelled { topNetwork = Self.busiest(all) }
-        case .disk:
+            hasBaseline.insert(.network)
+            if !Task.isCancelled, !first { topNetwork = Self.busiest(all); measured.insert(.network) }
+        case .module(.disk):
+            let first = !hasBaseline.contains(.disk)
             let all = await activity.disk()
-            if !Task.isCancelled { topDisk = Self.busiest(all) }
+            hasBaseline.insert(.disk)
+            if !Task.isCancelled, !first { topDisk = Self.busiest(all); measured.insert(.disk) }
         default: break
         }
     }
     private static func busiest(_ all: [ProcessUsage]) -> [ProcessUsage] {
-        Array(all.sorted { $0.inRate + $0.outRate > $1.inRate + $1.outRate }.prefix(6))
+        Array(all.sorted { $0.inRate + $0.outRate > $1.inRate + $1.outRate }.prefix(5))
     }
 
     // MARK: System integration

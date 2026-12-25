@@ -8,7 +8,7 @@ public enum Metric: Int, CaseIterable, Sendable {
 public enum HistoryRange: String, CaseIterable, Sendable {
     case live = "Live", hour = "1h", day = "24h", week = "7d"
     /// Bucket count and minutes per bucket.
-    var shape: (count: Int, minutes: Int) {
+    public var shape: (count: Int, minutes: Int) {
         switch self { case .live: (120, 0); case .hour: (60, 1); case .day: (144, 10); case .week: (168, 60) }
     }
 }
@@ -18,6 +18,8 @@ public struct History: Sendable {
     static let keepMinutes = 7 * 1440
     public private(set) var minutes: [Minute]
     private var live: [[Double?]] = []
+    /// When each live reading was taken, oldest first.
+    public private(set) var liveDates: [Date] = []
     private var current: Int?
     private var sums = [Double](repeating: 0, count: Metric.allCases.count)
     private var counts = [Int](repeating: 0, count: Metric.allCases.count)
@@ -43,8 +45,10 @@ public struct History: Sendable {
     }
 
     public mutating func add(_ values: [Double?], at date: Date) {
-        live.append(values)
-        if live.count > 120 { live.removeFirst(live.count - 120) }
+        // After sleep the older readings are no longer live, and drawing them side by side would hide the gap.
+        if let last = liveDates.last, !(0...30).contains(date.timeIntervalSince(last)) { live = []; liveDates = [] }
+        live.append(values); liveDates.append(date)
+        if live.count > 120 { live.removeFirst(live.count - 120); liveDates.removeFirst(liveDates.count - 120) }
         let minute = Int(date.timeIntervalSince1970 / 60)
         if let current, current != minute { closeMinute(current) }
         current = minute
@@ -76,6 +80,13 @@ public struct History: Sendable {
             sum[bucket] += v; n[bucket] += 1
         }
         return zip(sum, n).map { $1 == 0 ? nil : $0 / Double($1) }
+    }
+
+    /// The start of each bucket in `series`, for every range but live.
+    public static func bucketDate(_ i: Int, _ range: HistoryRange, now: Date = Date()) -> Date {
+        let (count, width) = range.shape
+        let minute = Int(now.timeIntervalSince1970 / 60) - (count - 1 - i) * width - (width - 1)
+        return Date(timeIntervalSince1970: Double(minute) * 60)
     }
 
     public func save(to url: URL) throws {

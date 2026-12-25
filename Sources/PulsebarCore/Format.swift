@@ -28,4 +28,14 @@ public enum Format {
         let d = minutes / 1440, h = minutes % 1440 / 60, m = minutes % 60
         return d > 0 ? "\(d)d \(h)h" : h > 0 ? "\(h)h \(m)m" : "\(m)m"
     }
+    /// "40 s ago", "4 min ago", "3 h ago".
+    public static func ago(_ seconds: TimeInterval) -> String {
+        let s = max(0, seconds)
+        return s < 1 ? "Now" : s < 59.5 ? "\(Int(s.rounded())) s ago" : s < 3570 ? "\(Int((s / 60).rounded())) min ago" : "\(Int((s / 3600).rounded())) h ago"
+    }
+    /// The next 1, 2 or 5 above a value, so a graph's scale is a round number and rarely moves.
+    public static func niceCeiling(_ value: Double, atLeast floor: Double) -> Double {
+        let v = max(value, floor), magnitude = pow(10, Foundation.floor(log10(v)))
+        return [1, 2, 5, 10].map { $0 * magnitude }.first { $0 >= v * 0.999_999 } ?? v
+    }
 }

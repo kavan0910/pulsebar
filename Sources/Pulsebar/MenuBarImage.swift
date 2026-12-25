@@ -3,16 +3,18 @@ import PulsebarCore
 
 /// Draws readouts as a template image, so macOS tints them to suit any menu bar.
 enum MenuBarImage {
-    private struct Segment { var label: String, value: String, widest: String, graph: [Double?]?; var stacked = false }
+    private struct Segment { var label: String, value: String, widest: String, graph: [Double?]?; var stacked = false, alarmed = false }
 
     private static let labelFont = NSFont.systemFont(ofSize: 7.5, weight: .semibold)
     private static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
     private static let smallFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .medium)
-    private static let height: CGFloat = 20, graphWidth: CGFloat = 24, gap: CGFloat = 9
+    private static let height: CGFloat = 20, graphWidth: CGFloat = 24, gap: CGFloat = 10
+    /// Room for the pill behind a reading that needs attention; always reserved, so nothing moves when one appears.
+    private static let edge: CGFloat = 4
 
     private static func segment(_ m: Module, _ model: AppModel) -> Segment? {
         let s = model.snapshot
-        func graph(_ metric: Metric) -> [Double?]? { model.settings.graphs ? Array(model.history.series(metric, .live).suffix(12)) : nil }
+        func graph(_ metric: Metric) -> [Double?]? { model.settings.graphs ? Array(model.history.series(metric, .live).suffix(10)) : nil }
         switch m {
         case .cpu: return Segment(label: "CPU", value: s.cpu.map { Format.percent($0.total) } ?? "–", widest: "100%", graph: graph(.cpu))
         case .gpu: return s.gpu.map { Segment(label: "GPU", value: Format.percent($0.device), widest: "100%", graph: graph(.gpu)) }
@@ -26,21 +28,31 @@ enum MenuBarImage {
     }
 
     static func make(_ modules: [Module], _ model: AppModel) -> NSImage {
-        let segments = modules.compactMap { segment($0, model) }
+        let alarms = Set(model.findings.filter { $0.level > .busy }.map(\.kind.page))
+        let segments = modules.compactMap { m in segment(m, model).map { var s = $0; s.alarmed = alarms.contains(.module(m)); return s } }
         func textWidth(_ s: Segment) -> CGFloat {
             let v = s.widest.size(withAttributes: [.font: s.stacked ? smallFont : valueFont]).width
             return ceil(max(v, s.label.size(withAttributes: [.font: s.stacked ? smallFont : labelFont]).width))
         }
         let widths = segments.map { textWidth($0) + ($0.graph == nil ? 0 : graphWidth + 4) }
-        let total = widths.reduce(0, +) + gap * CGFloat(max(0, segments.count - 1))
+        let total = 2 * edge + widths.reduce(0, +) + gap * CGFloat(max(0, segments.count - 1))
         let image = NSImage(size: NSSize(width: max(total, 16), height: height), flipped: false) { _ in
-            var x: CGFloat = 0
+            var x = edge
             for (s, w) in zip(segments, widths) {
                 var tx = x
+                // A solid pill with the reading cut out of it: a warning that survives the menu bar's single colour.
+                if s.alarmed {
+                    NSColor.black.setFill()
+                    NSBezierPath(roundedRect: NSRect(x: x - edge, y: 0, width: w + 2 * edge, height: height), xRadius: 5, yRadius: 5).fill()
+                }
+                let ink = NSGraphicsContext.current?.cgContext
+                ink?.saveGState()
+                if s.alarmed { ink?.setBlendMode(.destinationOut) }
                 if let g = s.graph { bars(g, in: NSRect(x: x, y: 2, width: graphWidth, height: height - 4)); tx += graphWidth + 4 }
                 let top = s.stacked ? smallFont : labelFont, bottom = s.stacked ? smallFont : valueFont
-                s.label.draw(at: NSPoint(x: tx, y: s.stacked ? 9 : 11), withAttributes: [.font: top, .foregroundColor: NSColor.black.withAlphaComponent(s.stacked ? 1 : 0.7)])
+                s.label.draw(at: NSPoint(x: tx, y: s.stacked ? 9 : 11), withAttributes: [.font: top, .foregroundColor: NSColor.black.withAlphaComponent(s.stacked || s.alarmed ? 1 : 0.75)])
                 s.value.draw(at: NSPoint(x: tx, y: s.stacked ? -1 : -1.5), withAttributes: [.font: bottom, .foregroundColor: NSColor.black])
+                ink?.restoreGState()
                 x += w + gap
             }
             return true
@@ -49,24 +61,21 @@ enum MenuBarImage {
         return image
     }
 
+    /// The dropdown's rounded bars, small. A missing reading is a dot.
     private static func bars(_ values: [Double?], in r: NSRect) {
-        let step = r.width / CGFloat(values.count)
-        NSColor.black.withAlphaComponent(0.18).setFill()
-        NSBezierPath(roundedRect: r, xRadius: 2.5, yRadius: 2.5).fill()
+        let pitch = (r.width + 1) / CGFloat(values.count), w = pitch - 1
         NSColor.black.setFill()
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(roundedRect: r, xRadius: 2.5, yRadius: 2.5).addClip()
         for (i, v) in values.enumerated() {
-            guard let v else { continue }
-            NSRect(x: r.minX + CGFloat(i) * step, y: r.minY, width: step - 0.5, height: max(1, r.height * min(max(v, 0), 1))).fill()
+            let h: CGFloat = if let v { max(w, r.height * min(max(v, 0), 1)) } else { 1 }
+            NSBezierPath(roundedRect: NSRect(x: r.minX + CGFloat(i) * pitch, y: r.minY, width: w, height: h), xRadius: min(w, h) / 2, yRadius: min(w, h) / 2).fill()
         }
-        NSGraphicsContext.restoreGraphicsState()
     }
 
     /// Spoken by VoiceOver and shown as the tooltip.
     static func description(_ modules: [Module], _ model: AppModel) -> String {
         let s = model.snapshot
-        return modules.compactMap { m in
+        let problems = model.findings.filter { $0.level > .busy }.map(\.title)
+        return (problems + modules.compactMap { m in
             switch m {
             case .cpu: s.cpu.map { "CPU \(Format.percent($0.total))" }
             case .gpu: s.gpu.map { "GPU \(Format.percent($0.device))" }
@@ -77,6 +86,6 @@ enum MenuBarImage {
             case .battery: s.battery.map { "Battery \($0.percent)%" }
             case .clock: Date().formatted(date: .abbreviated, time: .shortened)
             }
-        }.joined(separator: "\n")
+        }).joined(separator: "\n")
     }
 }

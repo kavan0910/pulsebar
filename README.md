@@ -2,7 +2,17 @@
 
 A menu bar system monitor for macOS. It runs entirely on your Mac: no account, no trial, no network requests.
 
-It shows CPU (per core), GPU, memory, disk, network, temperatures and power, battery, and a calendar with world clocks. Each page has graphs for live, 1 hour, 24 hours and 7 days, and lists the busiest processes where that applies. Alerts are optional and off by default.
+Click it for an overview: one line saying whether anything needs attention, then CPU, GPU, memory, chip temperature, network and disk on one shared time axis. Point anywhere on the graphs to see every reading at that moment, or click one to open its page.
+
+Pages cover CPU (per core), GPU, memory, disk, network, temperatures and power, battery, and a calendar with world clocks. Graphs run live or over 1 hour, 24 hours and 7 days, and pages list the busiest processes where that applies. Alerts are optional and off by default; their limits also decide what the overview points out.
+
+## Keys
+
+With the dropdown open: up and down arrows change page, ⌘1 to ⌘9 jump to one, left and right arrows step through a graph, ⌘, opens Settings, Esc closes.
+
+## Reading the graphs
+
+Bars fade towards the past. A dot means there is no reading, for example while the Mac was asleep; a short bar means a reading of zero. Amber and red always mean something needs attention.
 
 ## Build and install
 
@@ -17,7 +27,8 @@ If the menu bar item is hidden behind the notch, open Pulsebar again from Applic
     swift run PulsebarChecks                                             # logic
     dist/Pulsebar.app/Contents/MacOS/Pulsebar --self-test                # clicks through the real menu bar items
     scripts/accuracy.py dist/Pulsebar.app/Contents/MacOS/Pulsebar        # compares figures with macOS's own tools
-    dist/Pulsebar.app/Contents/MacOS/Pulsebar --render <folder>          # pictures of every page
+    dist/Pulsebar.app/Contents/MacOS/Pulsebar --render <folder>          # pictures of every page, plus example-* pictures of rare cases with made-up data
+    dist/Pulsebar.app/Contents/MacOS/Pulsebar --no-save                  # runs with default settings, leaving yours and your history alone
     dist/Pulsebar.app/Contents/MacOS/Pulsebar --dump                     # one reading as JSON
 
 ## Limits

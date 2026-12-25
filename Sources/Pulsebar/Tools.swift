@@ -15,24 +15,28 @@ enum Tools {
         print(String(decoding: try e.encode(await c.sample()), as: UTF8.self))
     }
 
-    /// Saves pictures of every dropdown, Settings and the menu bar readout, using live data.
+    /// Saves pictures of every page, Settings and the menu bar readout with live data, then rare cases with made-up data.
     static func render(to folder: URL) async throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         _ = NSApplication.shared
         let model = AppModel(settings: Settings(), history: History(), persists: false)
         for _ in 0..<12 { await model.sampleOnce(); try await Task.sleep(for: .milliseconds(400)) }
-        for m in [Module.cpu, .network, .disk] { await model.collectProcesses(for: m) }
-        try await Task.sleep(for: .seconds(1))
-        for m in [Module.network, .disk] { await model.collectProcesses(for: m) }
-        for dark in [true, false] {
-            let suffix = dark ? "dark" : "light"
-            for m in Module.allCases {
-                model.selected = m
-                try save(Dropdown(model: model), dark, folder.appending(path: "\(m.rawValue)-\(suffix).png"))
-            }
-            try save(SettingsView(model: model), dark, folder.appending(path: "settings-\(suffix).png"))
+        for _ in 0..<2 {
+            for m in [Module.cpu, .network, .disk] { await model.collectProcesses(for: .module(m)) }
+            try await Task.sleep(for: .seconds(1))
+        }
+        func picture(_ page: Page, _ name: String, _ model: AppModel, _ look: NSAppearance.Name) throws {
+            model.page = page
+            try save(Dropdown(model: model), look, folder.appending(path: name + ".png"))
+        }
+        for (suffix, look) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            for p in model.pages() { try picture(p, "\(p.title.lowercased())-\(suffix)", model, look) }
+            for pane in SettingsPane.allCases { try save(SettingsView(model: model, pane: pane), look, folder.appending(path: "settings-\(pane.rawValue)-\(suffix).png")) }
             let bar = MenuBarImage.make(Module.allCases, model)
-            try save(Image(nsImage: bar).renderingMode(.template).foregroundStyle(.primary).padding(4), dark, folder.appending(path: "menubar-\(suffix).png"))
+            try save(Image(nsImage: bar).renderingMode(.template).foregroundStyle(.primary).padding(4), look, folder.appending(path: "menubar-\(suffix).png"))
+        }
+        try Examples.render(from: model.snapshot, picture) { model, name in
+            try save(Image(nsImage: MenuBarImage.make(Module.allCases, model)).renderingMode(.template).foregroundStyle(.primary).padding(4), .darkAqua, folder.appending(path: name + ".png"))
         }
     }
 
@@ -49,13 +53,36 @@ enum Tools {
         try? await Task.sleep(for: .seconds(4))
         check("clicking opens the dropdown", app.isDropdownShown && model.isOpen)
         check("process list fills in", !model.topCPU.isEmpty && !model.topMemory.isEmpty)
-        for m in Module.allCases {
-            model.selected = m
+        check("the combined item opens on the overview", model.page == .overview)
+        for p in [.overview] + Module.allCases.map(Page.module) {
+            model.page = p
             try? await Task.sleep(for: .milliseconds(400))
             let size = app.dropdownSize
             let screen = NSScreen.main?.visibleFrame.height ?? 0
-            check("\(m.title) page fits the screen (\(Int(size.width)) × \(Int(size.height)))", size.width == 330 && size.height > 200 && size.height < screen)
+            check("\(p.title) page fits the screen without resizing (\(Int(size.width)) × \(Int(size.height)))", size == Dropdown.size && size.height < min(screen, 700))
         }
+        model.page = .overview
+        press(app, 125, "\u{F701}")
+        try? await Task.sleep(for: .milliseconds(200))
+        check("the down arrow moves to the next page (\(model.page.title))", model.page == .module(.cpu))
+        press(app, 20, "3", .command)
+        try? await Task.sleep(for: .milliseconds(200))
+        check("⌘3 opens the third page (\(model.page.title))", model.page == model.pages()[2])
+        press(app, 123, "\u{F702}"); press(app, 123, "\u{F702}")
+        try? await Task.sleep(for: .milliseconds(200))
+        check("the left arrow inspects earlier readings", (model.pointer.time ?? 1) < 1)
+        model.page = .overview
+        try? await Task.sleep(for: .milliseconds(300))
+        // The middle of the memory lane's graph, so this also shows that inspecting doesn't swallow clicks.
+        click(app, CGPoint(x: 320, y: 262))
+        try? await Task.sleep(for: .milliseconds(300))
+        check("clicking a lane opens its page (\(model.page.title))", model.page == .module(model.snapshot.gpu == nil ? .sensors : .memory))
+        press(app, 53, "\u{1B}")
+        try? await Task.sleep(for: .milliseconds(300))
+        check("Escape closes the dropdown", !app.isDropdownShown && !model.isOpen)
+        app.buttons.first?.performClick(nil)
+        try? await Task.sleep(for: .milliseconds(500))
+        check("opening again starts from the overview", app.isDropdownShown && model.page == .overview && model.pointer.time == nil)
         app.buttons.first?.performClick(nil)
         try? await Task.sleep(for: .milliseconds(300))
         check("clicking again closes it", !app.isDropdownShown && !model.isOpen)
@@ -67,7 +94,7 @@ enum Tools {
             app.buttons[i].performClick(nil)
             try? await Task.sleep(for: .milliseconds(500))
             check("separate \(m.title) item opens", app.isDropdownShown)
-            check("separate \(m.title) item shows its own page (\(model.selected.title))", model.selected == m)
+            check("separate \(m.title) item shows its own page (\(model.page.title))", model.page == .module(m))
             if app.isDropdownShown { app.buttons[i].performClick(nil) }
             try? await Task.sleep(for: .milliseconds(200))
         }
@@ -75,7 +102,7 @@ enum Tools {
         try? await Task.sleep(for: .milliseconds(500))
         app.buttons[1].performClick(nil)
         try? await Task.sleep(for: .seconds(1))
-        check("one click moves the dropdown to another item", app.isDropdownShown && model.isOpen && model.selected == model.settings.shown[1] && app.dropdownSize.height > 200)
+        check("one click moves the dropdown to another item", app.isDropdownShown && model.isOpen && model.page == .module(model.settings.shown[1]) && app.dropdownSize == Dropdown.size)
         app.buttons[1].performClick(nil)
         app.buttons[1].performClick(nil)
         try? await Task.sleep(for: .milliseconds(300))
@@ -88,14 +115,38 @@ enum Tools {
         exit(failures == 0 ? 0 : 1)
     }
 
-    private static func save(_ view: some View, _ dark: Bool, _ url: URL) throws {
+    /// Clicks a point in the open dropdown, measured from its top left.
+    private static func click(_ app: AppDelegate, _ p: CGPoint) {
+        guard let window = app.dropdownWindow, let view = window.contentViewController?.view ?? window.contentView else { return }
+        let place = view.convert(CGPoint(x: p.x, y: view.isFlipped ? p.y : view.bounds.height - p.y), to: nil)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            guard let e = NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                             context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return }
+            NSApp.sendEvent(e)
+        }
+    }
+
+    /// Sends a key press to the open dropdown, the way the keyboard would.
+    private static func press(_ app: AppDelegate, _ code: UInt16, _ characters: String, _ modifiers: NSEvent.ModifierFlags = []) {
+        guard let window = app.dropdownWindow else { return }
+        let flags = characters.unicodeScalars.first!.value >= 0xF700 ? modifiers.union([.function, .numericPad]) : modifiers
+        guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                       context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else { return }
+        NSApp.sendEvent(e)
+    }
+
+    private static func save(_ view: some View, _ look: NSAppearance.Name, _ url: URL) throws {
         let host = NSHostingView(rootView: view.background(Color(nsColor: .windowBackgroundColor)))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.appearance = NSAppearance(named: look)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.15))
-        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        // Twice the points, as on a Retina display.
+        let size = host.bounds.size
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4,
+                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+        rep.size = size
         host.cacheDisplay(in: host.bounds, to: rep)
         try rep.representation(using: .png, properties: [:])?.write(to: url)
     }
