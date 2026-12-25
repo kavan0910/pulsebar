@@ -71,6 +71,15 @@ enum Tools {
             if app.isDropdownShown { app.buttons[i].performClick(nil) }
             try? await Task.sleep(for: .milliseconds(200))
         }
+        app.buttons[0].performClick(nil)
+        try? await Task.sleep(for: .milliseconds(500))
+        app.buttons[1].performClick(nil)
+        try? await Task.sleep(for: .seconds(1))
+        check("one click moves the dropdown to another item", app.isDropdownShown && model.isOpen && model.selected == model.settings.shown[1] && app.dropdownSize.height > 200)
+        app.buttons[1].performClick(nil)
+        app.buttons[1].performClick(nil)
+        try? await Task.sleep(for: .milliseconds(300))
+        check("a click that dismisses the dropdown doesn't reopen it", !app.isDropdownShown && !model.isOpen)
         model.settings.shown = []
         check("switching everything off still leaves a way in", app.buttons.count == 1)
         app.showSettings()

@@ -11,6 +11,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     init(model: AppModel) { self.model = model }
     private var items: [(item: NSStatusItem, modules: [Module])] = []
     private let popover = NSPopover()
+    /// The item the dropdown hangs from, kept briefly after closing so toggle(_:) can tell a dismissal from a fresh click.
+    private weak var anchor: NSStatusBarButton?
+    private var closedAt = ContinuousClock.now - .seconds(1)
     private var settingsWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -56,12 +59,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     @objc private func toggle(_ sender: NSStatusBarButton) {
-        if popover.isShown { popover.close(); return }
+        let sameItem = anchor === sender
+        if popover.isShown {
+            popover.close()
+            if sameItem { return }
+        } else if sameItem, ContinuousClock.now - closedAt < .milliseconds(200) {
+            // This very click already dismissed the dropdown; opening it again would undo that.
+            return
+        }
         guard let entry = items.first(where: { $0.item.button === sender }) else { return }
         if entry.modules.count == 1 { model.selected = entry.modules[0] }
         let host = NSHostingController(rootView: Dropdown(model: model) { [weak self] in self?.popover.close(); self?.showSettings() })
         host.sizingOptions = .preferredContentSize
         popover.contentViewController = host
+        anchor = sender
         model.isOpen = true
         NSApp.activate()
         popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
@@ -69,12 +80,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     func popoverDidClose(_ notification: Notification) {
+        closedAt = .now
+        // This can arrive after the dropdown has already moved to another item.
+        guard !popover.isShown else { return }
         model.isOpen = false
         // Drop the views, so nothing is laid out while the dropdown is hidden.
         popover.contentViewController = nil
     }
 
     func showSettings() {
+        model.refreshLoginStatus()
         if settingsWindow == nil {
             let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
             w.title = "Pulsebar Settings"

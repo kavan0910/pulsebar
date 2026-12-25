@@ -15,8 +15,8 @@ struct SettingsView: View {
                 ForEach(Module.allCases) { m in Toggle(isOn: shown(m)) { Label(m.title, systemImage: m.symbol) } }
             }
             SwiftUI.Section("General") {
-                Toggle("Open at login", isOn: $model.opensAtLogin)
-                if let e = model.loginError { Text("Couldn't change this: \(e)").foregroundStyle(.red) }
+                Toggle("Open at login", isOn: Binding(get: { model.opensAtLogin }, set: { model.setOpensAtLogin($0) }))
+                if let e = model.loginError { Text(e).foregroundStyle(.red) }
                 Picker("Update every", selection: $model.settings.interval) {
                     Text("1 second").tag(1.0); Text("2 seconds").tag(2.0); Text("5 seconds").tag(5.0)
                 }

@@ -109,12 +109,21 @@ import UserNotifications
 
     private static var isBundled: Bool { Bundle.main.bundleIdentifier != nil }
 
-    var opensAtLogin: Bool {
-        get { Self.isBundled && SMAppService.mainApp.status == .enabled }
-        set {
-            do { if newValue { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }; loginError = nil }
-            catch { loginError = error.localizedDescription }
-        }
+    private(set) var opensAtLogin = false
+
+    /// macOS owns this setting and it can be changed in System Settings, so always show what macOS says.
+    func refreshLoginStatus() {
+        guard Self.isBundled else { return }
+        let status = SMAppService.mainApp.status
+        opensAtLogin = status == .enabled || status == .requiresApproval
+        if status == .requiresApproval { loginError = "Allow Pulsebar in System Settings, under General > Login Items." }
+    }
+
+    func setOpensAtLogin(_ on: Bool) {
+        loginError = nil
+        do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } }
+        catch { loginError = "Couldn't change this: \(error.localizedDescription)" }
+        refreshLoginStatus()
     }
 
     private func requestNotifications() {
