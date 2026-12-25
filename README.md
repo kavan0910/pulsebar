@@ -31,6 +31,10 @@ If the menu bar item is hidden behind the notch, open Pulsebar again from Applic
     dist/Pulsebar.app/Contents/MacOS/Pulsebar --no-save                  # runs with default settings, leaving yours and your history alone
     dist/Pulsebar.app/Contents/MacOS/Pulsebar --dump                     # one reading as JSON
 
+## Not included, compared with iStat Menus 7.5
+
+Weather and astronomy, fan control, CPU and GPU frequency, voltages and currents, disk S.M.A.R.T. status, public IP address, an internet connection indicator, calendar events, sun and moon details, custom colours and item order, and its wider set of notification rules.
+
 ## Limits
 
 - CPU-only power isn't shown, because macOS reports zero for it without admin rights.
@@ -43,3 +47,5 @@ History is kept in `~/Library/Application Support/Pulsebar/history.json`.
 ## Uninstall
 
 Turn off "Open at login" in Settings, quit Pulsebar, then delete `/Applications/Pulsebar.app` and the folder above.
+
+`scripts/accuracy.py` downloads a test file from speed.cloudflare.com to check network readings. The app itself makes no requests.
