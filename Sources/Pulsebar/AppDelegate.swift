@@ -1,0 +1,89 @@
+import AppKit
+import PulsebarCore
+import SwiftUI
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    let model: AppModel
+    var buttons: [NSStatusBarButton] { items.compactMap(\.item.button) }
+    var isDropdownShown: Bool { popover.isShown }
+    var dropdownSize: NSSize { popover.contentSize }
+
+    init(model: AppModel) { self.model = model }
+    private var items: [(item: NSStatusItem, modules: [Module])] = []
+    private let popover = NSPopover()
+    private var settingsWindow: NSWindow?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        popover.behavior = .transient
+        popover.animates = false
+        popover.delegate = self
+        model.onSample = { [weak self] in self?.redraw() }
+        model.onSettingsChange = { [weak self] in self?.rebuildItems() }
+        rebuildItems()
+        model.start()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { model.saveHistory() }
+
+    /// Opening the app again is the way back in if the menu bar item is hidden behind the notch.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { showSettings(); return false }
+
+    private func rebuildItems() {
+        // With nothing switched on, still show one item, or there'd be no way back to Settings.
+        let shown = model.settings.shown.isEmpty ? [.cpu] : model.settings.shown
+        let wanted = model.settings.layout == .combined ? [shown] : shown.map { [$0] }
+        if wanted != items.map(\.modules) {
+            popover.close()
+            items.forEach { NSStatusBar.system.removeStatusItem($0.item) }
+            items = wanted.map { modules in
+                let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+                item.button?.target = self
+                item.button?.action = #selector(toggle(_:))
+                item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+                return (item, modules)
+            }
+        }
+        redraw()
+    }
+
+    private func redraw() {
+        for (item, modules) in items {
+            item.button?.image = MenuBarImage.make(modules, model)
+            let text = MenuBarImage.description(modules, model)
+            item.button?.toolTip = text
+            item.button?.setAccessibilityLabel(text)
+        }
+    }
+
+    @objc private func toggle(_ sender: NSStatusBarButton) {
+        if popover.isShown { popover.close(); return }
+        guard let entry = items.first(where: { $0.item.button === sender }) else { return }
+        if entry.modules.count == 1 { model.selected = entry.modules[0] }
+        let host = NSHostingController(rootView: Dropdown(model: model) { [weak self] in self?.popover.close(); self?.showSettings() })
+        host.sizingOptions = .preferredContentSize
+        popover.contentViewController = host
+        model.isOpen = true
+        NSApp.activate()
+        popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.makeKey()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        model.isOpen = false
+        // Drop the views, so nothing is laid out while the dropdown is hidden.
+        popover.contentViewController = nil
+    }
+
+    func showSettings() {
+        if settingsWindow == nil {
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: model)))
+            w.title = "Pulsebar Settings"
+            w.styleMask = [.titled, .closable]
+            w.isReleasedWhenClosed = false
+            w.center()
+            settingsWindow = w
+        }
+        NSApp.activate()
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+}
