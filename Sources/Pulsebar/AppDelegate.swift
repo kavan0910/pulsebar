@@ -71,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard let entry = items.first(where: { $0.item.button === sender }) else { return }
         model.page = model.settings.layout == .separate && !model.settings.shown.isEmpty ? .module(entry.modules[0]) : .overview
         model.monthOffset = 0
+        Theme.readContrast()
         model.pointer.over = nil
         let host = NSHostingController(rootView: Dropdown(model: model, close: { [weak self] in self?.popover.close() },
                                                                  openSettings: { [weak self] in self?.popover.close(); self?.showSettings() }))
@@ -94,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func showSettings() {
         model.refreshLoginStatus()
+        Theme.readContrast()
         if settingsWindow == nil { settingsWindow = Self.makeSettingsWindow(model) }
         NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)

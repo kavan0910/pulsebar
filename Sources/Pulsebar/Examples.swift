@@ -66,8 +66,8 @@ enum Examples {
         try picture(.module(.cpu), "example-gap-cpu", offline, .darkAqua)
 
         // Increase Contrast.
-        Theme.forcesContrast = true
-        defer { Theme.forcesContrast = false }
+        Theme.increasesContrast = true
+        defer { Theme.increasesContrast = false }
         try picture(.overview, "example-contrast-overview-dark", bad, .darkAqua)
         try picture(.module(.memory), "example-contrast-memory-light", bad, .aqua)
     }

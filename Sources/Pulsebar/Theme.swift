@@ -4,9 +4,10 @@ import SwiftUI
 
 /// Colour says what state something is in, never which page you're on.
 enum Theme {
-    /// Increase Contrast, in System Settings. Pictures can force it, because macOS won't lend out that appearance.
-    static var forcesContrast = false
-    static var increasesContrast: Bool { forcesContrast || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast }
+    /// Increase Contrast, in System Settings. Read when a window opens, because colours may be resolved on any thread.
+    /// Pictures set it themselves, because macOS won't lend out that appearance.
+    nonisolated(unsafe) static var increasesContrast = false
+    static func readContrast() { increasesContrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast }
 
     /// Measured data, and the current selection.
     static let signal = dynamic(light: 0x0A756E, dark: 0x4FD8C8, lightContrast: 0x005A55, darkContrast: 0x7DF2E4)
@@ -35,7 +36,7 @@ enum Theme {
     private static func dynamic(light: Int, dark: Int, lightContrast: Int, darkContrast: Int) -> Color {
         Color(nsColor: NSColor(name: nil) { a in
             let isDark = a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            let more = MainActor.assumeIsolated { increasesContrast }
+            let more = increasesContrast
             return rgb(isDark ? (more ? darkContrast : dark) : (more ? lightContrast : light))
         })
     }
