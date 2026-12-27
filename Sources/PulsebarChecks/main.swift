@@ -122,5 +122,26 @@ expect("a low battery that is charging is fine", findings { $0.battery?.percent 
 expect("a low battery", findings { $0.battery?.percent = 12 }.map(\.level), [.notice])
 expect("only the startup disk counts", findings { $0.disk.volumes.append(Volume(name: "USB", path: "/Volumes/USB", total: 1000, available: 0)) }.count, 0)
 
+// Lumen
+func lumen(_ json: String) -> [LumenControl: Int]? { try? LumenClient.values(from: Data(json.utf8)) }
+expect("Lumen state", lumen(#"{"controls":{"brightness":{"value":30,"max":100,"locked":false},"volume":{"value":55,"max":100,"locked":false},"contrast":{"value":70,"max":100,"locked":true}},"modes":[],"current":"x","trial":null}"#), [.brightness: 30, .volume: 55])
+expect("Lumen state without volume", lumen(#"{"controls":{"brightness":{"value":30,"max":100,"locked":false}},"modes":[]}"#), [.brightness: 30])
+expect("a reply that isn't a state", lumen(#"{"error":"no external monitor"}"#), nil)
+var writes = LumenWrites()
+func sent() -> [String] { writes.next().map { ["\($0.control.rawValue) \($0.value)"] } ?? [] }
+writes.set(.brightness, 31)
+expect("the first value goes at once", sent(), ["brightness 31"])
+writes.set(.brightness, 32); writes.set(.brightness, 33); writes.set(.volume, 5)
+expect("one write at a time", sent(), [])
+writes.finish()
+expect("then only the latest value", sent(), ["brightness 33"])
+writes.finish()
+expect("the other control follows", sent(), ["volume 5"])
+expect("busy until the last one lands", writes.isIdle, false)
+writes.finish()
+expect("then idle", writes.isIdle, true)
+writes.set(.volume, 9); writes.clear()
+expect("a failure drops what's waiting", sent(), [])
+
 print("\n\(passed) passed, \(failed) failed")
 exit(failed == 0 ? 0 : 1)

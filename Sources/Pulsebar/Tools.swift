@@ -35,6 +35,20 @@ enum Tools {
             let bar = MenuBarImage.make(Module.allCases, model)
             try save(Image(nsImage: bar).renderingMode(.template).foregroundStyle(.primary).padding(4), look, folder.appending(path: "menubar-\(suffix).png"))
         }
+        let lumen = LumenModel()
+        for (suffix, look) in [("dark", NSAppearance.Name.darkAqua), ("light", .aqua)] {
+            func picture(_ name: String, _ values: [LumenControl: Int]?, _ failure: LumenFailure? = nil) throws {
+                lumen.show(values, failure)
+                try save(LumenView(model: lumen), look, folder.appending(path: "lumen-\(name)-\(suffix).png"))
+            }
+            try picture("normal", [.brightness: 30, .volume: 30])
+            try picture("not-running", nil, .notRunning)
+            try picture("no-monitor", nil, .noMonitor)
+            for (name, values) in [("unknown", nil), ("30", [LumenControl.brightness: 30]), ("100", [.brightness: 100])] {
+                lumen.show(values)
+                try save(Image(nsImage: lumen.menuBarImage).renderingMode(.template).foregroundStyle(.primary).padding(4), look, folder.appending(path: "lumen-menubar-\(name)-\(suffix).png"))
+            }
+        }
         try Examples.render(from: model.snapshot, picture) { model, name in
             try save(Image(nsImage: MenuBarImage.make(Module.allCases, model)).renderingMode(.template).foregroundStyle(.primary).padding(4), .darkAqua, folder.appending(path: name + ".png"))
         }
@@ -49,6 +63,9 @@ enum Tools {
         check("one combined item by default", app.buttons.count == 1)
         check("menu bar shows a drawn readout", (app.buttons.first?.image?.size.width ?? 0) > 100)
         check("menu bar item is spoken by VoiceOver", app.buttons.first?.accessibilityLabel()?.contains("CPU") == true)
+        // Only against a server named on the command line, so a test never moves the real monitor.
+        let testsLumen = CommandLine.arguments.contains("--lumen") && app.lumen.model.client.base.port != 4340
+        if testsLumen { await testLumen(app, check) } else { print("SKIP  Lumen checks (run with --lumen and a mock server)") }
         app.buttons.first?.performClick(nil)
         try? await Task.sleep(for: .seconds(4))
         check("clicking opens the dropdown", app.isDropdownShown && model.isOpen)
@@ -108,6 +125,19 @@ enum Tools {
         app.buttons[1].performClick(nil)
         try? await Task.sleep(for: .milliseconds(300))
         check("a click that dismisses the dropdown doesn't reopen it", !app.isDropdownShown && !model.isOpen)
+        if testsLumen {
+            check("Lumen item survives a layout switch", app.lumen.button?.window != nil && app.lumen.button?.image != nil)
+            check("Lumen item stays beside the separate stats items", isBesideStats(app))
+            app.lumen.button?.performClick(nil)
+            try? await Task.sleep(for: .milliseconds(500))
+            check("Lumen popover opens after a layout switch", app.lumen.isShown)
+            app.lumen.button?.performClick(nil)
+            model.settings.layout = .combined
+            try? await Task.sleep(for: .seconds(1))
+            check("Lumen item stays beside the combined item after switching back", isBesideStats(app))
+            model.settings.layout = .separate
+            try? await Task.sleep(for: .seconds(1))
+        }
         model.settings.shown = []
         check("switching everything off still leaves a way in", app.buttons.count == 1)
         app.showSettings()
@@ -118,6 +148,51 @@ enum Tools {
         check("closing settings leaves nothing behind", settings?.contentViewController == nil)
         print(failures == 0 ? "Self-test passed" : "\(failures) failed")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    private static func testLumen(_ app: AppDelegate, _ check: (String, Bool) -> Void) async {
+        let lumen = app.lumen, client = lumen.model.client
+        func until(_ done: () async -> Bool) async -> Bool {
+            for _ in 0..<50 {
+                if await done() { return true }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            return false
+        }
+        check("Lumen item exists, apart from the stats", lumen.button?.window != nil && !app.buttons.contains { $0 === lumen.button })
+        let read = await until { lumen.model.values?[.brightness] != nil }
+        let shown = lumen.model.values?[.brightness] ?? -1
+        check("Lumen item shows a number (\(lumen.button?.accessibilityLabel() ?? "nothing"))", read && lumen.button?.accessibilityLabel()?.contains("brightness \(shown)%") == true)
+        check("Lumen item sits beside the stats", isBesideStats(app))
+        lumen.button?.performClick(nil)
+        try? await Task.sleep(for: .milliseconds(500))
+        check("clicking Lumen opens its popover (\(Int(lumen.window?.frame.width ?? 0)) wide)", lumen.isShown)
+        lumen.button?.performClick(nil)
+        lumen.button?.performClick(nil)
+        try? await Task.sleep(for: .milliseconds(500))
+        check("a click that dismisses the Lumen popover doesn't reopen it", !lumen.isShown)
+        lumen.button?.performClick(nil)
+        try? await Task.sleep(for: .milliseconds(500))
+        press(lumen.window, 53, "\u{1B}")
+        try? await Task.sleep(for: .milliseconds(300))
+        check("Escape closes the Lumen popover", !lumen.isShown)
+        // Wait out any read in progress, then drag the way the slider does.
+        _ = await until { !lumen.model.isReading && lumen.model.values != nil }
+        let target = lumen.model.values?[.brightness] == 42 ? 57 : 42
+        lumen.model.drag(true)
+        for v in [10, 20, 30, target] { lumen.model.set(.brightness, v) }
+        lumen.model.drag(false)
+        check("the menu bar follows a drag", lumen.button?.accessibilityLabel()?.contains("brightness \(target)%") == true)
+        let arrived = await until { (try? await client.read())?[.brightness] == target }
+        check("setting brightness reaches the server (\(target)%)", arrived)
+    }
+
+    private static func isBesideStats(_ app: AppDelegate) -> Bool {
+        guard let mine = app.lumen.button?.window?.frame else { return false }
+        let stats = app.buttons.compactMap { $0.window?.frame }
+        let near = stats.contains { abs($0.minX - mine.maxX) < 20 || abs(mine.minX - $0.maxX) < 20 }
+        if !near { print("      Lumen at \(mine), stats at \(stats)") }
+        return near
     }
 
     /// Clicks a point in the open dropdown, measured from its top left.
@@ -133,7 +208,11 @@ enum Tools {
 
     /// Sends a key press to the open dropdown, the way the keyboard would.
     private static func press(_ app: AppDelegate, _ code: UInt16, _ characters: String, _ modifiers: NSEvent.ModifierFlags = []) {
-        guard let window = app.dropdownWindow else { return }
+        press(app.dropdownWindow, code, characters, modifiers)
+    }
+
+    private static func press(_ window: NSWindow?, _ code: UInt16, _ characters: String, _ modifiers: NSEvent.ModifierFlags = []) {
+        guard let window else { return }
         let flags = characters.unicodeScalars.first!.value >= 0xF700 ? modifiers.union([.function, .numericPad]) : modifiers
         guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                        context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else { return }

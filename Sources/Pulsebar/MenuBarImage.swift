@@ -6,11 +6,12 @@ enum MenuBarImage {
     private struct Segment { var label: String, value: String, widest: String, graph: [Double?]?; var stacked = false, alarmed = false }
 
     private static let labelFont = NSFont.systemFont(ofSize: 7.5, weight: .semibold)
-    private static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+    static let valueFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
     private static let smallFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .medium)
-    private static let height: CGFloat = 20, graphWidth: CGFloat = 24, gap: CGFloat = 10
+    static let height: CGFloat = 20
+    private static let graphWidth: CGFloat = 24, gap: CGFloat = 10
     /// Room for the pill behind a reading that needs attention; always reserved, so nothing moves when one appears.
-    private static let edge: CGFloat = 4
+    static let edge: CGFloat = 4
 
     private static func segment(_ m: Module, _ model: AppModel) -> Segment? {
         let s = model.snapshot

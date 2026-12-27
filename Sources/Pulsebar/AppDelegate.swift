@@ -9,6 +9,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     var dropdownSize: NSSize { popover.contentSize }
     var dropdownWindow: NSWindow? { popover.contentViewController?.view.window }
 
+    /// The monitor's item. Not in `items`, which holds only the stats.
+    let lumen = LumenItem()
+
     init(model: AppModel) { self.model = model }
     private var items: [(item: NSStatusItem, modules: [Module])] = []
     private let popover = NSPopover()
@@ -23,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         popover.delegate = self
         model.onSample = { [weak self] in self?.redraw() }
         model.onSettingsChange = { [weak self] in self?.rebuildItems() }
+        lumen.start()
         rebuildItems()
         model.start()
     }
@@ -46,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
                 return (item, modules)
             }
+            lumen.place()
         }
         redraw()
     }

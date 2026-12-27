@@ -28,6 +28,8 @@ codesign --force --sign - "$app"
 echo "Built $PWD/$app"
 if [[ "${1:-}" == --install ]]; then
   osascript -e 'if application id "local.pulsebar" is running then tell application id "local.pulsebar" to quit' 2>/dev/null || true
+  # Opening it while the old copy is still quitting fails.
+  for _ in {1..50}; do pgrep -qf '^/Applications/Pulsebar.app/' || break; sleep 0.1; done
   rm -rf /Applications/Pulsebar.app
   ditto "$app" /Applications/Pulsebar.app
   open /Applications/Pulsebar.app
