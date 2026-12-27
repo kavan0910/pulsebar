@@ -59,7 +59,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         for (item, modules) in items {
             item.button?.image = MenuBarImage.make(modules, model)
             let text = MenuBarImage.description(modules, model)
-            item.button?.toolTip = text
             item.button?.setAccessibilityLabel(text)
         }
     }

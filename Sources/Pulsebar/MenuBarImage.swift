@@ -72,7 +72,7 @@ enum MenuBarImage {
         }
     }
 
-    /// Spoken by VoiceOver and shown as the tooltip.
+    /// Spoken by VoiceOver. Not a tooltip: one that changes while it is showing can be left stuck on screen.
     static func description(_ modules: [Module], _ model: AppModel) -> String {
         let s = model.snapshot
         let problems = model.findings.filter { $0.level > .busy }.map(\.title)

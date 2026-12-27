@@ -102,7 +102,7 @@ import SwiftUI
     /// Made-up state, for pictures.
     func show(_ values: [LumenControl: Int]?, _ failure: LumenFailure? = nil) { self.values = values; self.failure = failure }
 
-    /// Spoken by VoiceOver and shown as the tooltip.
+    /// Spoken by VoiceOver. Not a tooltip: one that changes while it is showing can be left stuck on screen.
     var description: String {
         if let failure { return failure.message }
         guard let values else { return "Lumen: reading the monitor" }
@@ -163,7 +163,6 @@ final class LumenItem: NSObject, NSPopoverDelegate {
 
     private func redraw() {
         button?.image = model.menuBarImage
-        button?.toolTip = model.description
         button?.setAccessibilityLabel(model.description)
     }
 
